@@ -30,7 +30,8 @@ def run(operating_system,
         yml_dir=None,
         cran_installation_script=False,
         cran_mirror='https://cloud.r-project.org',
-        languages='all'):
+        languages='all',
+        **filter_kwargs):
 
     '''Parses the .tsv file and creates an environment.yml file
     
@@ -79,6 +80,8 @@ def run(operating_system,
     languages: str or list of str, optional
         Filter for languages. Valid arguments are python, julia, r, or all.
         The default is 'all'
+    **filter_kwargs : str or list of str
+        Match any of the specified values in each named TSV column.
 
     Returns
     -------
@@ -105,8 +108,14 @@ def run(operating_system,
             print(f"  - {error}")
         sys.exit(1)
     
-    # read in .tsv file
-    df = pd.read_csv(tsv_path,sep='\t',index_col=None,header=0)
+    # Match the TSV text, including leading zeros in identifiers.
+    df = pd.read_csv(tsv_path, sep='\t', converters={key: str for key in filter_kwargs})
+    for column, values in filter_kwargs.items():
+        if column not in df.columns:
+            raise ValueError(f"Unknown TSV column: {column}")
+        if isinstance(values, str):
+            values = [values]
+        df = df.loc[df[column].isin(values)]
 
     # remove packages that generally don't work (for now) on all platforms
     df = df.loc[df['bug_flag'] != 'cross-platform']
@@ -115,11 +124,13 @@ def run(operating_system,
     df = df.loc[df['bug_flag'] != operating_system]
     
     # filter for languages if specified by user
-    if not languages == 'all':
+    if isinstance(languages, str):
+        languages = [languages]
+    if 'all' not in languages:
         df = df.loc[df['language'].isin(languages),:]
     
     # filter for only for packages that should be included
-    df = df.loc[df['include'] == True]
+    df = df.loc[df['include'].isin([True, 'true'])]
     
     # sort by language, then by package manager, then by conda channel
     df.sort_values(by=['language','package_manager','conda_channel'],inplace=True)
@@ -221,7 +232,10 @@ def run(operating_system,
 
 def main():
 
-    parser = argparse.ArgumentParser(description='Parse the information from packages.tsv and return environment.yml file')
+    parser = argparse.ArgumentParser(
+        description='Parse the information from packages.tsv and return environment.yml file',
+        epilog='Filter TSV columns with --COLUMN VALUE [VALUE ...].',
+        allow_abbrev=False)
 
     # add positional arguments
     parser.add_argument('os',type=str,choices=['linux','windows'],
@@ -267,7 +281,19 @@ def main():
                         are python, julia, r or all.")
 
     # parse arguments
-    args = parser.parse_args()
+    args, extra = parser.parse_known_args()
+    filters = {}
+    if extra:
+        columns = argparse.ArgumentParser(add_help=False, allow_abbrev=False,
+                                          argument_default=argparse.SUPPRESS)
+        try:
+            header = pd.read_csv(args.tsv_path, sep='\t', nrows=0).columns
+        except (OSError, ValueError) as error:
+            parser.error(str(error))
+        for column in header:
+            if column not in vars(args) and column != 'operating_system':
+                columns.add_argument('--' + column, dest='filter_' + column, nargs='+')
+        filters = {key[len('filter_'):]: value for key, value in vars(columns.parse_args(extra)).items()}
 
     # parse .tsv file and get .yml file
     run(operating_system=args.os,
@@ -279,7 +305,8 @@ def main():
         yml_dir=args.yml_dir,
         cran_installation_script=args.cran_installation_script,
         cran_mirror=args.cran_mirror,
-        languages=args.languages)
+        languages=args.languages,
+        **filters)
 
 if __name__ == '__main__':
     main()

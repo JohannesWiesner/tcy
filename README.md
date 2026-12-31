@@ -129,6 +129,13 @@ tcy {linux|windows} [OPTIONS]
 | `--cran_installation_script` | Generate `install_cran_packages.sh` |
 | `--cran_mirror` | CRAN mirror URL (default: https://cloud.r-project.org) |
 | `--languages` | Filter by `python`, `r`, `julia`, or `all` |
+| `--COLUMN VALUE [VALUE ...]` | Filter by a TSV column whose name is not already a command option. |
+
+For example, with extra columns named `tier` and `team`, use
+`tcy linux --tier core dev --team 01` or
+`run('linux', tier=['core', 'dev'], team='01')` in Python.
+This selects rows with either tier and team `01`. Values are matched as exact
+text. The operating system, language and `include` checks still apply.
 
 ---
 
